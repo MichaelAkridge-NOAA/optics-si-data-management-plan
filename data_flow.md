@@ -1,4 +1,4 @@
-```
+```mermaid
 flowchart TD
     %% 1. LOCAL COLLECTION & INGESTION (EPIC 1)
     subgraph S1["1. Local Collection & Ingestion (Epic 1)"]
