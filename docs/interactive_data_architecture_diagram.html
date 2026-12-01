@@ -1,0 +1,913 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Data Ingestion, Governance & ML Workflow Architecture</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <!-- Mermaid.js -->
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+    <!-- html-to-image for reliable PNG export of Mermaid SVGs containing foreignObjects -->
+    <script src="https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.js"></script>
+
+    <style>
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: #f8fafc;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        /* Subtle GCP-inspired dot grid canvas background */
+        .canvas-grid {
+            background-color: #ffffff;
+            background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+
+        /* Custom scrollbar for code modal */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        /* Ensure crisp Mermaid rendering & full visibility of subgraph titles & edge labels */
+        #diagram-wrapper svg {
+            max-width: none !important;
+            height: auto !important;
+            overflow: visible !important;
+        }
+
+        #diagram-wrapper .cluster rect {
+            rx: 10px !important;
+            ry: 10px !important;
+            fill: #f8fafc !important;
+            stroke: #cbd5e1 !important;
+            stroke-width: 1.5px !important;
+        }
+
+        /* Highlight nested MLOutputs subgraph appropriately */
+        #diagram-wrapper .cluster[id*="MLOutputs"] rect {
+            fill: #eff6ff !important;
+            stroke: #1a73e8 !important;
+            stroke-width: 2px !important;
+        }
+
+        #diagram-wrapper .cluster-label span,
+        #diagram-wrapper .cluster-label text {
+            font-family: 'Inter', sans-serif !important;
+            font-weight: 700 !important;
+            font-size: 14px !important;
+            color: #0f172a !important;
+            fill: #0f172a !important;
+        }
+
+        #diagram-wrapper .edgeLabel {
+            background-color: rgba(255, 255, 255, 0.94) !important;
+            padding: 3px 8px !important;
+            border-radius: 6px !important;
+            border: 1px solid #e2e8f0 !important;
+            font-family: 'Inter', sans-serif !important;
+            font-size: 12px !important;
+            font-weight: 500 !important;
+            color: #334155 !important;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.04) !important;
+        }
+
+        #diagram-wrapper .node rect,
+        #diagram-wrapper .node polygon,
+        #diagram-wrapper .node path {
+            rx: 6px;
+            ry: 6px;
+        }
+
+        .grab-cursor {
+            cursor: grab;
+        }
+        .grabbing-cursor {
+            cursor: grabbing !important;
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col text-slate-800">
+
+    <!-- Top Navigation Bar (Google Cloud Inspired) -->
+    <header class="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 z-20 shadow-sm shrink-0">
+        <!-- Title & Badge -->
+        <div class="flex items-center gap-3">
+            <div class="w-9 h-9 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-center text-[#1a73e8] shrink-0">
+                <!-- Architecture Cloud Icon -->
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"></path>
+                </svg>
+            </div>
+            <div>
+                <div class="flex items-center gap-2">
+                    <h1 class="text-base sm:text-lg font-semibold text-slate-900 tracking-tight leading-tight">
+                        Data Ingestion, Governance &amp; ML Architecture
+                    </h1>
+                    <span class="hidden md:inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-blue-50 text-[#1a73e8] border border-blue-200">
+                        GCP Reference Flow
+                    </span>
+                </div>
+                <p class="text-xs text-slate-500 hidden sm:block">
+                    Epics 1–4: End-to-End Storage Transfer, Governance Gate, Two-Track ML Provenance &amp; Coldline Archival
+                </p>
+            </div>
+        </div>
+
+        <!-- Action Buttons Toolbar -->
+        <div class="flex items-center flex-wrap gap-2">
+            <!-- View / Copy Mermaid Button -->
+            <button id="btn-copy-mermaid" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 hover:text-slate-900 active:bg-slate-100 transition shadow-sm" title="Copy clean Mermaid definition">
+                <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path>
+                </svg>
+                <span>Copy Mermaid</span>
+            </button>
+
+            <!-- Copy Raw HTML Button -->
+            <button id="btn-copy-html" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 hover:text-slate-900 active:bg-slate-100 transition shadow-sm" title="Copy standalone HTML source">
+                <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"></path>
+                </svg>
+                <span class="hidden sm:inline">Copy HTML</span>
+                <span class="sm:hidden">HTML</span>
+            </button>
+
+            <!-- Inspect Source Modal Trigger -->
+            <button id="btn-view-source" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 hover:text-slate-900 active:bg-slate-100 transition shadow-sm" title="Inspect Mermaid code">
+                <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path>
+                </svg>
+                <span class="hidden lg:inline">Source</span>
+            </button>
+
+            <div class="h-5 w-px bg-slate-200 mx-0.5 hidden sm:block"></div>
+
+            <!-- Export SVG Button -->
+            <button id="btn-export-svg" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-medium text-[#1a73e8] bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 active:bg-blue-200 transition shadow-sm">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                </svg>
+                <span>SVG</span>
+            </button>
+
+            <!-- Export PNG Button -->
+            <button id="btn-export-png" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs sm:text-sm font-medium text-white bg-[#1a73e8] border border-[#1a73e8] rounded-lg hover:bg-blue-700 active:bg-blue-800 transition shadow-sm">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
+                </svg>
+                <span>Export PNG</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Interactive Workspace -->
+    <main class="relative flex-1 overflow-hidden canvas-grid" id="viewport">
+
+        <!-- Loading Indicator -->
+        <div id="loading-overlay" class="absolute inset-0 bg-white/90 backdrop-blur-sm z-30 flex flex-col items-center justify-center gap-3 transition-opacity duration-300">
+            <div class="w-10 h-10 border-4 border-blue-200 border-t-[#1a73e8] rounded-full animate-spin"></div>
+            <p class="text-sm font-medium text-slate-600">Rendering Architecture Flowchart...</p>
+        </div>
+
+        <!-- Transformable Pan & Zoom Container -->
+        <div id="pan-zoom-layer" class="origin-top-left will-change-transform inline-block p-12">
+            <div id="diagram-wrapper" class="bg-white p-8 rounded-2xl shadow-sm border border-slate-200/80">
+                <!-- Mermaid SVG injected here -->
+            </div>
+        </div>
+
+        <!-- Floating Color-Coded Legend Panel (Bottom-Left / Collapsible on Mobile) -->
+        <aside id="legend-panel" class="absolute bottom-4 left-4 z-20 bg-white/95 backdrop-blur-md border border-slate-200 rounded-xl shadow-lg max-w-xs sm:max-w-sm transition-all duration-200">
+            <div class="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between gap-4 cursor-pointer" id="legend-toggle">
+                <div class="flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-[#1a73e8]"></span>
+                    <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-700">Architecture Legend</h2>
+                </div>
+                <button class="text-slate-400 hover:text-slate-600 p-0.5 rounded" aria-label="Toggle Legend">
+                    <svg id="legend-chevron" class="w-4 h-4 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"></path>
+                    </svg>
+                </button>
+            </div>
+
+            <div id="legend-body" class="p-3.5 space-y-2.5 text-xs">
+                <!-- Governed Storage -->
+                <div class="flex items-start gap-2.5">
+                    <span class="w-5 h-5 rounded shrink-0 mt-0.5" style="background-color: #e8f0fe; border: 2px solid #1a73e8;"></span>
+                    <div>
+                        <p class="font-semibold text-slate-800 leading-tight">Governed Storage</p>
+                        <p class="text-slate-500 text-[11px]">Versioned Official Buckets &amp; Immutable ML Outputs</p>
+                    </div>
+                </div>
+
+                <!-- Temporary / Quarantine Storage -->
+                <div class="flex items-start gap-2.5">
+                    <span class="w-5 h-5 rounded shrink-0 mt-0.5" style="background-color: #fef7e0; border: 2px solid #f9ab00;"></span>
+                    <div>
+                        <p class="font-semibold text-slate-800 leading-tight">Temporary / Quarantine Storage</p>
+                        <p class="text-slate-500 text-[11px]">Upload-Only Landing Zone &amp; User ML Sandboxes</p>
+                    </div>
+                </div>
+
+                <!-- Processing / Compute -->
+                <div class="flex items-start gap-2.5">
+                    <span class="w-5 h-5 rounded shrink-0 mt-0.5" style="background-color: #e6f4ea; border: 1.5px solid #137333;"></span>
+                    <div>
+                        <p class="font-semibold text-slate-800 leading-tight">Processing / Compute</p>
+                        <p class="text-slate-500 text-[11px]">STS, Compute Engine rclone, Airflow GPU &amp; Sweepers</p>
+                    </div>
+                </div>
+
+                <!-- Governance & Lifecycle Rules -->
+                <div class="flex items-start gap-2.5">
+                    <span class="w-5 h-5 rounded shrink-0 mt-0.5" style="background-color: #fce8e6; border: 1.5px dashed #c5221f;"></span>
+                    <div>
+                        <p class="font-semibold text-slate-800 leading-tight">Governance &amp; Lifecycle Rules</p>
+                        <p class="text-slate-500 text-[11px]">Auto-Delete TTLs, ISO 19115 Checklists &amp; GCP Labels</p>
+                    </div>
+                </div>
+
+                <!-- Standard / Neutral Nodes -->
+                <div class="flex items-start gap-2.5 pt-1 border-t border-slate-100">
+                    <span class="w-5 h-5 rounded shrink-0 mt-0.5 bg-slate-100 border border-slate-400"></span>
+                    <div>
+                        <p class="font-semibold text-slate-800 leading-tight">Inputs, Gates &amp; Artifacts</p>
+                        <p class="text-slate-500 text-[11px]">Local media, decision gates, snapshots &amp; Coldline</p>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Floating Pan & Zoom Controls (Bottom-Right) -->
+        <div class="absolute bottom-4 right-4 z-20 flex flex-col items-end gap-2">
+            <!-- Hint pill -->
+            <div class="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/90 backdrop-blur border border-slate-200 text-[11px] text-slate-500 shadow-sm">
+                <span>Scroll to zoom</span>
+                <span>&bull;</span>
+                <span>Drag to pan</span>
+            </div>
+
+            <!-- Control Bar -->
+            <div class="flex items-center bg-white/95 backdrop-blur-md border border-slate-200 rounded-xl shadow-lg p-1 gap-0.5">
+                <button id="btn-zoom-out" class="p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 active:bg-slate-200 transition" title="Zoom Out (-)">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M20 12H4"></path>
+                    </svg>
+                </button>
+
+                <button id="btn-zoom-level" class="px-2.5 py-1 text-xs font-mono font-medium text-slate-700 hover:bg-slate-100 rounded-md min-w-[54px] text-center transition" title="Reset to 100%">
+                    100%
+                </button>
+
+                <button id="btn-zoom-in" class="p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 active:bg-slate-200 transition" title="Zoom In (+)">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"></path>
+                    </svg>
+                </button>
+
+                <div class="w-px h-5 bg-slate-200 mx-0.5"></div>
+
+                <button id="btn-fit-screen" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-700 hover:text-[#1a73e8] hover:bg-blue-50 active:bg-blue-100 transition" title="Fit Diagram to Screen">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"></path>
+                    </svg>
+                    <span class="hidden sm:inline">Fit</span>
+                </button>
+            </div>
+        </div>
+    </main>
+
+    <!-- Mermaid Source Inspector Modal -->
+    <div id="source-modal" class="fixed inset-0 z-40 hidden items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+        <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <span class="px-2 py-0.5 rounded text-xs font-mono font-semibold bg-slate-100 text-slate-700">mermaid</span>
+                    <h3 class="text-sm font-semibold text-slate-900">Cleaned Mermaid Flowchart Definition</h3>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button id="modal-copy-btn" class="px-3 py-1 text-xs font-medium text-[#1a73e8] bg-blue-50 hover:bg-blue-100 rounded-lg border border-blue-200 transition">
+                        Copy Definition
+                    </button>
+                    <button id="modal-close-btn" class="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition" aria-label="Close modal">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"></path>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+            <div class="p-4 overflow-auto bg-slate-50 flex-1 select-text">
+                <pre id="mermaid-code-display" class="text-xs font-mono text-slate-800 whitespace-pre leading-relaxed"></pre>
+            </div>
+        </div>
+    </div>
+
+    <!-- Non-Blocking Toast Notification -->
+    <div id="toast" class="fixed top-16 right-5 z-50 pointer-events-none opacity-0 translate-y-[-8px] transition-all duration-200">
+        <div class="bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-lg flex items-center gap-2.5 text-xs sm:text-sm font-medium border border-slate-700">
+            <span id="toast-icon" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+            <span id="toast-message">Action completed</span>
+        </div>
+    </div>
+
+    <script>
+        // Exact cleaned Mermaid flowchart definition requested
+        const MERMAID_DEFINITION = `flowchart TD
+    %% 1. LOCAL COLLECTION & INGESTION (EPIC 1)
+    subgraph S1["1. Local Collection & Ingestion (Epic 1)"]
+        LocalData["Local Ad-Hoc Storage<br/>(Hard drives, Blu-ray, NAS)<br/>~100TB Batches / ~1PB/year"]
+        Package["Package Images<br/>(.tar or .tfrecord)"]
+        TransferSelect{"Select Transfer Method"}
+        STS["GCP Storage Transfer Service (STS)<br/>(Preferred Managed Path)"]
+        RCloneVM["Compute Engine Cloud VM<br/>(rclone in detached tmux session)"]
+        LZ[("Landing Zone Bucket<br/>gs://landing-zone-{center}<br/>(Quarantine / Upload-Only)")]
+        TTL90["Lifecycle Rule:<br/>90-Day Auto-Delete TTL"]
+
+        LocalData --> Package
+        Package --> TransferSelect
+        TransferSelect -->|Primary| STS
+        TransferSelect -->|Workstation Fallback| RCloneVM
+        STS --> LZ
+        RCloneVM --> LZ
+        LZ --- TTL90
+    end
+
+    %% 2. REVIEW, PROMOTION & DELTA UPDATES (EPIC 2)
+    subgraph S2["2. Governance, Review & Promotion (Epic 2)"]
+        DMReview{"Data Manager Gate<br/>& Review Checklist"}
+        Checklist["Checklist Requirements:<br/>1. Lowercase with _ or - (no spaces)<br/>2. ISO 19115 XML at root of dataset<br/>3. Confirmed PoC Email & InPort ID"]
+        Official[("Official Governed Storage<br/>gs://official-{center}<br/>(Object Versioning Enabled)")]
+        DeltaForm["Google Form<br/>(Delta Update Request)"]
+        DeltaMerge["Delta Merge Execution<br/>(STS / rclone copy)"]
+
+        Checklist -.-> DMReview
+        LZ --> DMReview
+        DMReview -->|Promote Approved Survey| Official
+        DeltaForm -.-> DeltaMerge
+        LZ --> DeltaMerge
+        DeltaMerge -->|Merge New Configs/Files| Official
+    end
+
+    %% 3. TWO-TRACK ML WORKSPACE & PROVENANCE (EPIC 3)
+    subgraph S3["3. ML Workflows & Provenance (Epic 3)"]
+        Airflow["Airflow ML Pipeline<br/>& GPU Workflows"]
+        Sandbox[("ML Sandbox Bucket<br/>gs://ml-sandbox/{user_email}/<br/>(GCP Managed Folders)")]
+        TTL30["Lifecycle Rule:<br/>30-Day Auto-Delete TTL"]
+
+        Official -->|Track 1: Immutable Production Configs & Imagery| Airflow
+        Sandbox -->|Track 2: Ad-Hoc R&D / Ablation Studies| Airflow
+        Sandbox --- TTL30
+
+        subgraph MLOutputs["gs://ml-outputs/ (Write: Airflow SA Only)"]
+            Airflow --> UUID["Run UUID Directory: gs://ml-outputs/{UUID}/"]
+            UUID --> InputSnap["inputs_snapshot/<br/>(Frozen manifest/config copy)"]
+            UUID --> Results["results/<br/>(Output data & predictions)"]
+            UUID --> Receipt["receipt.json<br/>(timestamp, submitted_by, run_id)"]
+        end
+    end
+
+    %% 4. FUTURE ARCHIVAL INITIATIVE (EPIC 4)
+    subgraph S4["4. Long-Term Archival (Epic 4 - Backlog)"]
+        Sweeper["Metadata Sweeper Script<br/>(Crawls root ISO 19115 XML files)"]
+        Labels["Apply Native GCP Labels<br/>(inport_id, poc_email)"]
+        Coldline[("GCP Coldline Storage Tier<br/>(Triggered if unaccessed for 2+ years)")]
+
+        Official --> Sweeper
+        Sweeper --> Labels
+        Labels --> Coldline
+    end
+
+    %% STYLING
+    classDef storage fill:#e8f0fe,stroke:#1a73e8,stroke-width:2px,color:#1f2937;
+    classDef tempStorage fill:#fef7e0,stroke:#f9ab00,stroke-width:2px,color:#1f2937;
+    classDef proc fill:#e6f4ea,stroke:#137333,stroke-width:1.5px,color:#1f2937;
+    classDef rule fill:#fce8e6,stroke:#c5221f,stroke-dasharray: 4 4,color:#1f2937;
+
+    class Official,MLOutputs storage;
+    class LZ,Sandbox tempStorage;
+    class STS,RCloneVM,Airflow,Sweeper,DeltaMerge,UUID proc;
+    class TTL90,TTL30,Checklist,Labels rule;`;
+
+        // DOM Elements
+        const viewport = document.getElementById('viewport');
+        const panZoomLayer = document.getElementById('pan-zoom-layer');
+        const diagramWrapper = document.getElementById('diagram-wrapper');
+        const loadingOverlay = document.getElementById('loading-overlay');
+        const btnZoomIn = document.getElementById('btn-zoom-in');
+        const btnZoomOut = document.getElementById('btn-zoom-out');
+        const btnZoomLevel = document.getElementById('btn-zoom-level');
+        const btnFitScreen = document.getElementById('btn-fit-screen');
+        const btnCopyMermaid = document.getElementById('btn-copy-mermaid');
+        const btnCopyHtml = document.getElementById('btn-copy-html');
+        const btnViewSource = document.getElementById('btn-view-source');
+        const btnExportSvg = document.getElementById('btn-export-svg');
+        const btnExportPng = document.getElementById('btn-export-png');
+        const legendToggle = document.getElementById('legend-toggle');
+        const legendBody = document.getElementById('legend-body');
+        const legendChevron = document.getElementById('legend-chevron');
+        const sourceModal = document.getElementById('source-modal');
+        const mermaidCodeDisplay = document.getElementById('mermaid-code-display');
+        const modalCloseBtn = document.getElementById('modal-close-btn');
+        const modalCopyBtn = document.getElementById('modal-copy-btn');
+
+        // Pan & Zoom State
+        let scale = 1;
+        let translateX = 0;
+        let translateY = 0;
+        let isDragging = false;
+        let dragStartX = 0;
+        let dragStartY = 0;
+        const MIN_SCALE = 0.2;
+        const MAX_SCALE = 3.0;
+
+        // Touch pinch state
+        let initialPinchDistance = null;
+        let initialPinchScale = 1;
+
+        // Toast Helper (replaces any alert())
+        let toastTimeout = null;
+        function showToast(message, isError = false) {
+            const toast = document.getElementById('toast');
+            const toastMsg = document.getElementById('toast-message');
+            const toastIcon = document.getElementById('toast-icon');
+
+            toastMsg.textContent = message;
+            toastIcon.className = `w-2 h-2 rounded-full ${isError ? 'bg-red-400' : 'bg-emerald-400'}`;
+
+            toast.classList.remove('opacity-0', 'translate-y-[-8px]');
+            toast.classList.add('opacity-100', 'translate-y-0');
+
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toast.classList.remove('opacity-100', 'translate-y-0');
+                toast.classList.add('opacity-0', 'translate-y-[-8px]');
+            }, 2600);
+        }
+
+        // Clipboard Helper (compatible with iframe restrictions)
+        function copyToClipboard(text, successMessage) {
+            try {
+                const textarea = document.createElement('textarea');
+                textarea.value = text;
+                textarea.setAttribute('readonly', '');
+                textarea.style.position = 'fixed';
+                textarea.style.top = '-9999px';
+                document.body.appendChild(textarea);
+                textarea.select();
+                const ok = document.execCommand('copy');
+                document.body.removeChild(textarea);
+
+                if (ok) {
+                    showToast(successMessage);
+                } else if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(text)
+                        .then(() => showToast(successMessage))
+                        .catch(() => showToast('Unable to access clipboard', true));
+                } else {
+                    showToast('Clipboard copy failed', true);
+                }
+            } catch (err) {
+                console.error('Copy error:', err);
+                showToast('Clipboard copy failed', true);
+            }
+        }
+
+        // Apply Transform to Pan/Zoom Layer
+        function applyTransform(smooth = false) {
+            if (smooth) {
+                panZoomLayer.style.transition = 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)';
+                setTimeout(() => {
+                    panZoomLayer.style.transition = 'none';
+                }, 240);
+            } else {
+                panZoomLayer.style.transition = 'none';
+            }
+            panZoomLayer.style.transform = `translate(${translateX}px, ${translateY}px) scale(${scale})`;
+            btnZoomLevel.textContent = `${Math.round(scale * 100)}%`;
+        }
+
+        // Zoom around a specific client point (x, y)
+        function zoomAtPoint(newScale, clientX, clientY, smooth = false) {
+            const clampedScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, newScale));
+            const rect = viewport.getBoundingClientRect();
+            const offsetX = clientX - rect.left;
+            const offsetY = clientY - rect.top;
+
+            // Keep point under cursor stationary
+            const contentX = (offsetX - translateX) / scale;
+            const contentY = (offsetY - translateY) / scale;
+
+            scale = clampedScale;
+            translateX = offsetX - contentX * scale;
+            translateY = offsetY - contentY * scale;
+
+            applyTransform(smooth);
+        }
+
+        // Fit Diagram cleanly inside the viewport
+        function fitToScreen(smooth = true) {
+            const vpRect = viewport.getBoundingClientRect();
+            const contentWidth = panZoomLayer.offsetWidth;
+            const contentHeight = panZoomLayer.offsetHeight;
+
+            if (!contentWidth || !contentHeight) return;
+
+            const paddingX = 48;
+            const paddingY = 48;
+            const scaleX = (vpRect.width - paddingX) / contentWidth;
+            const scaleY = (vpRect.height - paddingY) / contentHeight;
+
+            scale = Math.min(Math.max(Math.min(scaleX, scaleY), MIN_SCALE), 1.15);
+            translateX = (vpRect.width - contentWidth * scale) / 2;
+            translateY = Math.max(16, (vpRect.height - contentHeight * scale) / 2);
+
+            applyTransform(smooth);
+        }
+
+        // Initialize Mermaid & Render Diagram
+        async function initDiagram() {
+            try {
+                mermaid.initialize({
+                    startOnLoad: false,
+                    theme: 'base',
+                    securityLevel: 'loose',
+                    fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, sans-serif',
+                    flowchart: {
+                        htmlLabels: true,
+                        curve: 'basis',
+                        nodeSpacing: 45,
+                        rankSpacing: 55,
+                        padding: 20,
+                        useMaxWidth: false
+                    },
+                    themeVariables: {
+                        background: '#ffffff',
+                        primaryColor: '#f1f5f9',
+                        primaryTextColor: '#0f172a',
+                        primaryBorderColor: '#64748b',
+                        lineColor: '#475569',
+                        secondaryColor: '#f8fafc',
+                        tertiaryColor: '#f8fafc',
+                        clusterBkg: '#f8fafc',
+                        clusterBorder: '#cbd5e1',
+                        edgeLabelBackground: '#ffffff',
+                        fontSize: '13px'
+                    }
+                });
+
+                const { svg } = await mermaid.render('gcp-architecture-svg', MERMAID_DEFINITION);
+                diagramWrapper.innerHTML = svg;
+
+                // Post-process SVG to guarantee subgraph title & edge label clarity
+                const renderedSvg = diagramWrapper.querySelector('svg');
+                if (renderedSvg) {
+                    renderedSvg.style.backgroundColor = '#ffffff';
+                    // Ensure subgraph cluster labels never clip
+                    renderedSvg.querySelectorAll('.cluster-label foreignObject').forEach(fo => {
+                        fo.style.overflow = 'visible';
+                        const currWidth = parseFloat(fo.getAttribute('width') || '0');
+                        if (currWidth > 0) {
+                            fo.setAttribute('width', String(currWidth + 24));
+                        }
+                    });
+                }
+
+                mermaidCodeDisplay.textContent = MERMAID_DEFINITION;
+
+                // Fit after layout settles
+                requestAnimationFrame(() => {
+                    fitToScreen(false);
+                    loadingOverlay.classList.add('opacity-0', 'pointer-events-none');
+                });
+            } catch (err) {
+                console.error('Mermaid render error:', err);
+                loadingOverlay.innerHTML = `
+                    <div class="bg-red-50 border border-red-200 text-red-700 px-5 py-4 rounded-xl max-w-md text-sm">
+                        <p class="font-semibold mb-1">Failed to render Mermaid diagram</p>
+                        <p class="text-xs opacity-90">${err.message || 'Unknown syntax error'}</p>
+                    </div>
+                `;
+            }
+        }
+
+        // Mouse Panning & Wheel Zooming
+        viewport.classList.add('grab-cursor');
+
+        viewport.addEventListener('mousedown', (e) => {
+            // Ignore clicks on floating UI panels/buttons
+            if (e.target.closest('aside') || e.target.closest('button')) return;
+            isDragging = true;
+            dragStartX = e.clientX - translateX;
+            dragStartY = e.clientY - translateY;
+            viewport.classList.add('grabbing-cursor');
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (!isDragging) return;
+            translateX = e.clientX - dragStartX;
+            translateY = e.clientY - dragStartY;
+            applyTransform(false);
+        });
+
+        window.addEventListener('mouseup', () => {
+            if (isDragging) {
+                isDragging = false;
+                viewport.classList.remove('grabbing-cursor');
+            }
+        });
+
+        viewport.addEventListener('wheel', (e) => {
+            if (e.target.closest('aside')) return;
+            e.preventDefault();
+            const zoomFactor = e.deltaY < 0 ? 1.1 : 0.9;
+            zoomAtPoint(scale * zoomFactor, e.clientX, e.clientY, false);
+        }, { passive: false });
+
+        // Touch Pan & Pinch-to-Zoom Support
+        viewport.addEventListener('touchstart', (e) => {
+            if (e.target.closest('aside') || e.target.closest('button')) return;
+            if (e.touches.length === 1) {
+                isDragging = true;
+                dragStartX = e.touches[0].clientX - translateX;
+                dragStartY = e.touches[0].clientY - translateY;
+            } else if (e.touches.length === 2) {
+                isDragging = false;
+                const dx = e.touches[0].clientX - e.touches[1].clientX;
+                const dy = e.touches[0].clientY - e.touches[1].clientY;
+                initialPinchDistance = Math.hypot(dx, dy);
+                initialPinchScale = scale;
+            }
+        }, { passive: true });
+
+        viewport.addEventListener('touchmove', (e) => {
+            if (e.target.closest('aside')) return;
+            if (e.touches.length === 1 && isDragging) {
+                e.preventDefault();
+                translateX = e.touches[0].clientX - dragStartX;
+                translateY = e.touches[0].clientY - dragStartY;
+                applyTransform(false);
+            } else if (e.touches.length === 2 && initialPinchDistance) {
+                e.preventDefault();
+                const dx = e.touches[0].clientX - e.touches[1].clientX;
+                const dy = e.touches[0].clientY - e.touches[1].clientY;
+                const dist = Math.hypot(dx, dy);
+                const centerX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+                const centerY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+                zoomAtPoint(initialPinchScale * (dist / initialPinchDistance), centerX, centerY, false);
+            }
+        }, { passive: false });
+
+        viewport.addEventListener('touchend', () => {
+            isDragging = false;
+            initialPinchDistance = null;
+        });
+
+        // Control Buttons
+        btnZoomIn.addEventListener('click', () => {
+            const rect = viewport.getBoundingClientRect();
+            zoomAtPoint(scale * 1.2, rect.left + rect.width / 2, rect.top + rect.height / 2, true);
+        });
+
+        btnZoomOut.addEventListener('click', () => {
+            const rect = viewport.getBoundingClientRect();
+            zoomAtPoint(scale / 1.2, rect.left + rect.width / 2, rect.top + rect.height / 2, true);
+        });
+
+        btnZoomLevel.addEventListener('click', () => {
+            const rect = viewport.getBoundingClientRect();
+            zoomAtPoint(1, rect.left + rect.width / 2, rect.top + rect.height / 2, true);
+        });
+
+        btnFitScreen.addEventListener('click', () => fitToScreen(true));
+
+        // Keyboard Shortcuts (+, -, 0)
+        window.addEventListener('keydown', (e) => {
+            if (!sourceModal.classList.contains('hidden')) {
+                if (e.key === 'Escape') closeSourceModal();
+                return;
+            }
+            const rect = viewport.getBoundingClientRect();
+            const cx = rect.left + rect.width / 2;
+            const cy = rect.top + rect.height / 2;
+            if (e.key === '+' || e.key === '=') {
+                zoomAtPoint(scale * 1.15, cx, cy, true);
+            } else if (e.key === '-') {
+                zoomAtPoint(scale / 1.15, cx, cy, true);
+            } else if (e.key === '0') {
+                fitToScreen(true);
+            }
+        });
+
+        // Legend Collapse Toggle
+        let legendOpen = true;
+        legendToggle.addEventListener('click', () => {
+            legendOpen = !legendOpen;
+            legendBody.classList.toggle('hidden', !legendOpen);
+            legendChevron.style.transform = legendOpen ? 'rotate(0deg)' : 'rotate(180deg)';
+        });
+
+        // Auto-collapse legend on narrow mobile screens initially
+        if (window.innerWidth < 640) {
+            legendOpen = false;
+            legendBody.classList.add('hidden');
+            legendChevron.style.transform = 'rotate(180deg)';
+        }
+
+        // Copy & Source Modal Handlers
+        btnCopyMermaid.addEventListener('click', () => {
+            copyToClipboard(MERMAID_DEFINITION, 'Copied Mermaid flowchart to clipboard');
+        });
+
+        btnCopyHtml.addEventListener('click', () => {
+            const fullHtml = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+            copyToClipboard(fullHtml, 'Copied standalone HTML source to clipboard');
+        });
+
+        function openSourceModal() {
+            sourceModal.classList.remove('hidden');
+            sourceModal.classList.add('flex');
+        }
+
+        function closeSourceModal() {
+            sourceModal.classList.add('hidden');
+            sourceModal.classList.remove('flex');
+        }
+
+        btnViewSource.addEventListener('click', openSourceModal);
+        modalCloseBtn.addEventListener('click', closeSourceModal);
+        sourceModal.addEventListener('click', (e) => {
+            if (e.target === sourceModal) closeSourceModal();
+        });
+        modalCopyBtn.addEventListener('click', () => {
+            copyToClipboard(MERMAID_DEFINITION, 'Copied Mermaid definition');
+        });
+
+        // Prepare clean standalone SVG clone for export
+        function buildCleanSvgString() {
+            const origSvg = diagramWrapper.querySelector('svg');
+            if (!origSvg) return null;
+
+            const clonedSvg = origSvg.cloneNode(true);
+            const bbox = origSvg.getBBox();
+            const pad = 28;
+            const vx = Math.floor(bbox.x - pad);
+            const vy = Math.floor(bbox.y - pad);
+            const vw = Math.ceil(bbox.width + pad * 2);
+            const vh = Math.ceil(bbox.height + pad * 2);
+
+            clonedSvg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+            clonedSvg.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
+            clonedSvg.setAttribute('viewBox', `${vx} ${vy} ${vw} ${vh}`);
+            clonedSvg.setAttribute('width', String(vw));
+            clonedSvg.setAttribute('height', String(vh));
+
+            // Inject custom CSS overrides directly inside exported SVG so subgraph & edge labels match UI
+            const customStyle = document.createElementNS('http://www.w3.org/2000/svg', 'style');
+            customStyle.textContent = `
+                svg { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background-color: #ffffff; }
+                .cluster rect { rx: 10px; ry: 10px; fill: #f8fafc !important; stroke: #cbd5e1 !important; stroke-width: 1.5px !important; }
+                .cluster[id*="MLOutputs"] rect { fill: #eff6ff !important; stroke: #1a73e8 !important; stroke-width: 2px !important; }
+                .cluster-label span, .cluster-label text { font-weight: 700 !important; font-size: 14px !important; color: #0f172a !important; fill: #0f172a !important; }
+                .edgeLabel { background-color: rgba(255,255,255,0.95) !important; padding: 3px 8px !important; border-radius: 6px !important; border: 1px solid #e2e8f0 !important; font-size: 12px !important; font-weight: 500 !important; color: #334155 !important; }
+            `;
+            clonedSvg.insertBefore(customStyle, clonedSvg.firstChild);
+
+            // Insert solid white background rect
+            const bgRect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+            bgRect.setAttribute('x', String(vx));
+            bgRect.setAttribute('y', String(vy));
+            bgRect.setAttribute('width', String(vw));
+            bgRect.setAttribute('height', String(vh));
+            bgRect.setAttribute('fill', '#ffffff');
+            clonedSvg.insertBefore(bgRect, customStyle.nextSibling);
+
+            const serializer = new XMLSerializer();
+            return {
+                svgString: '<?xml version="1.0" encoding="UTF-8"?>\n' + serializer.serializeToString(clonedSvg),
+                width: vw,
+                height: vh
+            };
+        }
+
+        // Trigger file download helper
+        function triggerDownload(url, filename) {
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = filename;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        // Export SVG Handler
+        btnExportSvg.addEventListener('click', () => {
+            try {
+                const exported = buildCleanSvgString();
+                if (!exported) {
+                    showToast('Diagram is not ready yet', true);
+                    return;
+                }
+                const blob = new Blob([exported.svgString], { type: 'image/svg+xml;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                triggerDownload(url, 'data-ingestion-ml-architecture.svg');
+                setTimeout(() => URL.revokeObjectURL(url), 2000);
+                showToast('Downloaded SVG diagram');
+            } catch (err) {
+                console.error('SVG export error:', err);
+                showToast('SVG export failed', true);
+            }
+        });
+
+        // Export PNG Handler (High-DPI 2x crisp export)
+        btnExportPng.addEventListener('click', async () => {
+            const originalLabel = btnExportPng.innerHTML;
+            btnExportPng.disabled = true;
+            btnExportPng.classList.add('opacity-75');
+            showToast('Generating high-resolution PNG...');
+
+            try {
+                // Primary method: htmlToImage handles Mermaid's HTML <foreignObject> labels without canvas tainting
+                if (window.htmlToImage && typeof window.htmlToImage.toPng === 'function') {
+                    const dataUrl = await window.htmlToImage.toPng(diagramWrapper, {
+                        pixelRatio: 2,
+                        backgroundColor: '#ffffff',
+                        cacheBust: true,
+                        style: {
+                            transform: 'none',
+                            boxShadow: 'none',
+                            border: 'none'
+                        }
+                    });
+                    triggerDownload(dataUrl, 'data-ingestion-ml-architecture.png');
+                    showToast('Downloaded crisp 2x PNG diagram');
+                } else {
+                    // Fallback: Direct base64 SVG data URL -> Canvas rasterization
+                    const exported = buildCleanSvgString();
+                    if (!exported) throw new Error('Diagram not rendered');
+                    const svgBase64 = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(exported.svgString)));
+
+                    await new Promise((resolve, reject) => {
+                        const img = new Image();
+                        img.onload = () => {
+                            const pixelRatio = 2;
+                            const canvas = document.createElement('canvas');
+                            canvas.width = exported.width * pixelRatio;
+                            canvas.height = exported.height * pixelRatio;
+                            const ctx = canvas.getContext('2d');
+                            ctx.fillStyle = '#ffffff';
+                            ctx.fillRect(0, 0, canvas.width, canvas.height);
+                            ctx.scale(pixelRatio, pixelRatio);
+                            ctx.drawImage(img, 0, 0);
+                            const pngUrl = canvas.toDataURL('image/png');
+                            triggerDownload(pngUrl, 'data-ingestion-ml-architecture.png');
+                            resolve();
+                        };
+                        img.onerror = reject;
+                        img.src = svgBase64;
+                    });
+                    showToast('Downloaded PNG diagram');
+                }
+            } catch (err) {
+                console.error('PNG export error:', err);
+                showToast('PNG export encountered an error; try SVG export', true);
+            } finally {
+                btnExportPng.disabled = false;
+                btnExportPng.classList.remove('opacity-75');
+                btnExportPng.innerHTML = originalLabel;
+            }
+        });
+
+        // Responsive Resize Handling
+        let resizeTimer = null;
+        window.addEventListener('resize', () => {
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(() => fitToScreen(true), 180);
+        });
+
+        // Boot on window load
+        window.onload = function () {
+            initDiagram();
+        };
+    </script>
+</body>
+</html>
